@@ -23,8 +23,10 @@ pairs with [BEESH Launcher](https://github.com/bishwofic/BeeshTVLauncher) but wo
   to remove it). It's plain dark to start with; **Settings → Appearance → Background → Frosted TV
   Home** puts your TV's Home screen behind it instead (from BEESH Launcher), heavily blurred with a
   fine grain so text stays easy to read.
-- **A pointer for the D-pad.** It starts slow for precise aim and speeds up while you hold a
-  direction. OK clicks (hold for a long press), hovering opens menus, and pushing the pointer against
+- **A pointer for the D-pad that jumps.** A tap on an arrow takes it straight to the next link,
+  button, field or video that way, scrolling it into view if it's just off screen, like a games
+  console. Hold the arrow to move it freely instead: it starts slow for precise aim and speeds up.
+  Jumping can be turned off under **Settings → Sites**. OK clicks (hold for a long press), hovering opens menus, and pushing the pointer against
   any edge scrolls whatever is under it, inner panes included. Page Up / Down and Channel Up / Down
   scroll a screen at a time.
 - **Type with your phone**: the phone key on the keyboard hands the field to the TV's own keyboard, so
@@ -57,7 +59,8 @@ pairs with [BEESH Launcher](https://github.com/bishwofic/BeeshTVLauncher) but wo
 - **Full-screen video** with Back to leave it. When a video with sound starts, a small **Full screen**
   button appears at the bottom for a few seconds. The screen stays on while a video plays, so the TV's
   screensaver and display timer wait, and with **Lighter pages** on the page behind it drops its blur
-  and looping animations until the video stops.
+  and looping animations until the video stops. Lighter pages also stops stream players sharing
+  video with other viewers (peer-to-peer over WebRTC), which costs a TV a core and stalls the stream.
 - **Downloads**, under History: files from websites are saved by the TV's own download service to its
   Downloads folder, with progress, and a button to open them when they're done. Apps (APKs) open in
   the TV's installer; pictures, videos and music with no app to open them open in a tab.
@@ -69,7 +72,7 @@ pairs with [BEESH Launcher](https://github.com/bishwofic/BeeshTVLauncher) but wo
 
 | Remote | |
 |---|---|
-| Arrows | Move the pointer (hold to go faster); push past an edge to scroll |
+| Arrows | Jump the pointer to the next link that way; hold to move it freely; push past an edge to scroll |
 | OK | Click; hold for a long press |
 | Menu | Type in the address |
 | Back | Previous page; from the first page, the home page; there, twice to close |
@@ -90,7 +93,7 @@ a Mac). Works on Android TV and Google TV running Android 9 or newer.
 1. On the TV, open **Settings → System → About** and press OK on **Android TV OS build** seven times.
    Go back to **Settings → System → Developer options** and turn on **USB debugging**.
 2. Find the TV's IP address in **Settings → Network & Internet** (select your Wi-Fi network).
-3. Download this repo (or just `dist/BeeshTV-Browser-2.7.apk` and `install.sh`) and run:
+3. Download this repo (or just `dist/BeeshTV-Browser-2.8.apk` and `install.sh`) and run:
 
    ```bash
    ./install.sh 192.168.1.20
@@ -99,7 +102,7 @@ a Mac). Works on Android TV and Google TV running Android 9 or newer.
 `install.sh` installs the APK, lets it install its own updates, and opens it. To remove it:
 `./install.sh 192.168.1.20 --undo`.
 
-Without a computer, download `BeeshTV-Browser-2.7.apk` from the
+Without a computer, download `BeeshTV-Browser-2.8.apk` from the
 [latest release](https://github.com/bishwofic/BeeshTVBrowser/releases/latest), copy it to the TV (a USB
 stick, LocalSend, or a downloader app) and open it.
 
