@@ -79,6 +79,7 @@ final class CursorView extends View {
     void press(int dir, boolean down) {
         if (!placed()) return;
         if (down) {
+            if (glide != null) glide.cancel();
             if ((held & dir) == 0) {
                 if (held == 0) heldSince = SystemClock.uptimeMillis();
                 held |= dir;
@@ -112,6 +113,37 @@ final class CursorView extends View {
         moveTo(areaW() / 2f, areaH() / 2f);
         return true;
     }
+
+    /** Slides quickly to a point (a jump to the next link, say), then reports the move. */
+    void glideTo(float nx, float ny) {
+        if (!placed()) return;
+        wake();
+        if (glide != null) glide.cancel();
+        float fx = x, fy = y;
+        float tx = Math.max(0, Math.min(areaW() - 1, nx)), ty = Math.max(0, Math.min(areaH() - 1, ny));
+        glide = android.animation.ValueAnimator.ofFloat(0f, 1f);
+        glide.setDuration(120);
+        glide.setInterpolator(new android.view.animation.DecelerateInterpolator(1.6f));
+        glide.addUpdateListener(a -> {
+            float t = (float) a.getAnimatedValue();
+            moveTo(fx + (tx - fx) * t, fy + (ty - fy) * t);
+        });
+        glide.addListener(new android.animation.AnimatorListenerAdapter() {
+            @Override public void onAnimationEnd(android.animation.Animator a) {
+                if (listener != null) listener.onMove(x, y);
+            }
+        });
+        glide.start();
+    }
+
+    /** One fixed step that way, for when there's nothing to jump to. */
+    void nudge(int dir, float by) {
+        if (!placed()) return;
+        wake();
+        step(dir, by);
+    }
+
+    private android.animation.ValueAnimator glide;
 
     void moveTo(float nx, float ny) {
         x = nx;

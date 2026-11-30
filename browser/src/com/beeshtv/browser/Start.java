@@ -721,8 +721,12 @@ final class Start extends FrameLayout {
         note("Sites open in their full desktop layout, fitted to the screen. If one still won't work, the "
                 + "monitor button in the bar opens it as Chrome on Windows.");
         toggle("Lighter pages", b.lighterPages(), on -> b.toggleLighterPages());
-        note("Makes busy sites, like streams, smoother on a TV: switches off background blur and pauses "
-                + "a page's looping animations while a video plays.");
+        note("Makes busy sites, like streams, smoother on a TV: switches off background blur, pauses "
+                + "a page's looping animations while a video plays, and stops players sharing video "
+                + "with other viewers (peer-to-peer), which costs the TV a lot and stalls streams.");
+        toggle("Pointer jumps between links", b.jumpPointer(), on -> b.toggleJumpPointer());
+        note("A tap on an arrow takes the pointer straight to the next link, button or field that way. "
+                + "Hold the arrow to move it freely, into a video player, say.");
         row(0, "Clear cookies and site data", null, false, () -> {
             new AlertDialog.Builder(getContext(), Ui.dialog())
                     .setTitle("Clear cookies and site data?")

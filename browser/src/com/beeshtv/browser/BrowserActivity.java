@@ -1452,6 +1452,80 @@ public class BrowserActivity extends Activity {
         e.recycle();
     }
 
+    // ---------------------------------------------------------------- jumping pointer
+
+    /** Jumps from link to link on a tap (on by default); off, the arrows glide the pointer as before. */
+    boolean jumpPointer() { return sp.getBoolean("jump_pointer", true); }
+
+    void toggleJumpPointer() { sp.edit().putBoolean("jump_pointer", !jumpPointer()).apply(); }
+
+    /** Held this long, an arrow glides the pointer freely instead (into a player's frame, say). */
+    private static final long GLIDE_AFTER_MS = 350;
+    private int jumping, jumpNext, gliding;
+    private final Runnable[] glideLater = new Runnable[9];
+
+    /**
+     * An arrow on a web page: a tap jumps the pointer to the next link, button or field that way;
+     * holding it glides the pointer as before. On our own screens, or with jumping off, it glides.
+     */
+    private void arrow(int dir, KeyEvent e, boolean onStart) {
+        boolean down = e.getAction() == KeyEvent.ACTION_DOWN;
+        boolean jumps = jumpPointer() && !onStart && web != null && !tab.empty();
+        if (!jumps) { cursor.press(dir, down); return; }
+        if (down) {
+            if (e.getRepeatCount() > 0) return;
+            jump(dir);
+            Runnable r = () -> { gliding |= dir; cursor.press(dir, true); };
+            glideLater[dir] = r;
+            main.postDelayed(r, GLIDE_AFTER_MS);
+        } else {
+            if (glideLater[dir] != null) main.removeCallbacks(glideLater[dir]);
+            glideLater[dir] = null;
+            if ((gliding & dir) != 0) { gliding &= ~dir; cursor.press(dir, false); }
+        }
+    }
+
+    /** Asks the page for the next thing to click that way (frames.js, part 9) and slides the pointer there. */
+    private void jump(int dir) {
+        cursor.wake();
+        // One at a time, each from where the last one landed.
+        if (jumping != 0) { jumpNext = dir; return; }
+        jumping = dir;
+        WebView w = web;
+        float fx = (cursor.pointerX() - pages.getLeft()) / Math.max(1, pages.getWidth());
+        float fy = (cursor.pointerY() - pages.getTop()) / Math.max(1, pages.getHeight());
+        w.evaluateJavascript("typeof window.__beeshtvJump=='function'?window.__beeshtvJump("
+                + fx + "," + fy + "," + dir + "):false", v -> {
+            jumping = 0;
+            if (w != web) return;
+            float[] to = parsePoint(v);
+            if (to != null) {
+                cursor.glideTo(pages.getLeft() + to[0] * pages.getWidth(), pages.getTop() + to[1] * pages.getHeight());
+            } else if ("null".equals(v) && (dir == CursorView.DOWN || dir == CursorView.UP)
+                    && w.canScrollVertically(dir == CursorView.DOWN ? 1 : -1)) {
+                // Nothing more that way on screen: scroll on.
+                mouse(MotionEvent.ACTION_SCROLL, 0, (dir == CursorView.DOWN ? 1 : -1) * pages.getHeight() * 0.5f);
+            } else {
+                // The edge of the page (to the bar, say), or a page this can't read: one step instead.
+                cursor.nudge(dir, dp(48));
+            }
+            int next = jumpNext;
+            jumpNext = 0;
+            if (next != 0) jump(next);
+        });
+    }
+
+    /** "[0.4,0.7]" from the page; null for anything else. */
+    private static float[] parsePoint(String v) {
+        if (v == null || !v.startsWith("[")) return null;
+        try {
+            org.json.JSONArray a = new org.json.JSONArray(v);
+            return new float[]{(float) a.getDouble(0), (float) a.getDouble(1)};
+        } catch (org.json.JSONException e) {
+            return null;
+        }
+    }
+
     private void scrollPage(int dir) {
         cursor.wake();
         if (start.getVisibility() == View.VISIBLE) start.scrollBy(dir * root.getHeight() * 0.6f);
@@ -1540,10 +1614,10 @@ public class BrowserActivity extends Activity {
         if (code >= KeyEvent.KEYCODE_DPAD_UP && code <= KeyEvent.KEYCODE_DPAD_RIGHT && down) usingMouse(false);
 
         switch (code) {
-            case KeyEvent.KEYCODE_DPAD_UP: cursor.press(CursorView.UP, down); return true;
-            case KeyEvent.KEYCODE_DPAD_DOWN: cursor.press(CursorView.DOWN, down); return true;
-            case KeyEvent.KEYCODE_DPAD_LEFT: cursor.press(CursorView.LEFT, down); return true;
-            case KeyEvent.KEYCODE_DPAD_RIGHT: cursor.press(CursorView.RIGHT, down); return true;
+            case KeyEvent.KEYCODE_DPAD_UP: arrow(CursorView.UP, e, onStart); return true;
+            case KeyEvent.KEYCODE_DPAD_DOWN: arrow(CursorView.DOWN, e, onStart); return true;
+            case KeyEvent.KEYCODE_DPAD_LEFT: arrow(CursorView.LEFT, e, onStart); return true;
+            case KeyEvent.KEYCODE_DPAD_RIGHT: arrow(CursorView.RIGHT, e, onStart); return true;
             case KeyEvent.KEYCODE_DPAD_CENTER:
             case KeyEvent.KEYCODE_ENTER:
             case KeyEvent.KEYCODE_NUMPAD_ENTER:

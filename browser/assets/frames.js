@@ -270,7 +270,13 @@
   //    decorations (spinners, carousels, pulses) are paused and its blurred pictures drawn sharp, so
   //    every frame goes to the video. Both come back when it stops.
   if (window.__beeshtvLight) {
-    var css = '*,*::before,*::after{-webkit-backdrop-filter:none!important;backdrop-filter:none!important}';
+    // No peer-to-peer streaming: free stream players fetch video from other viewers over WebRTC as
+    // well as from their servers, which on a TV costs a core and the upload, and stalls the video.
+    // Without WebRTC they see no support for it and simply download from the server.
+    ['RTCPeerConnection', 'webkitRTCPeerConnection', 'RTCDataChannel'].forEach(function (name) {
+      try { Object.defineProperty(window, name, { value: undefined, configurable: true, writable: true }); } catch (e) {}
+    });
+    var css ='*,*::before,*::after{-webkit-backdrop-filter:none!important;backdrop-filter:none!important}';
     var addStyle = function () {
       var st = document.createElement('style');
       st.textContent = css;
@@ -560,4 +566,63 @@
 
   // 8. Read as a regular browser to players that check.
   try { Object.defineProperty(navigator, 'webdriver', { get: function () { return false; } }); } catch (e) {}
+
+  // 9. The pointer jumps from one clickable thing to the next (BrowserActivity.jump), as on a games
+  //    console: given where the pointer is (as a fraction of the window) and a direction (1 left,
+  //    2 right, 4 up, 8 down), finds the nearest link, button, field, video or frame that way, scrolls
+  //    it into view if it's just off screen, and returns where its middle is, or null for nothing
+  //    there. Top page only; things inside a frame from another site are reached by holding the arrow.
+  if (window.top === window) {
+    var JUMP = 'a[href],button,input:not([type=hidden]),select,textarea,summary,video,iframe,label[for],'
+        + '[role=button],[role=link],[role=tab],[role=menuitem],[role=option],[role=checkbox],[role=radio],'
+        + '[role=switch],[role=slider],[onclick],[tabindex]:not([tabindex="-1"]),[contenteditable=""],[contenteditable=true]';
+    window.__beeshtvJump = function (fx, fy, dir) {
+      var W = window.innerWidth, H = window.innerHeight, px = fx * W, py = fy * H;
+      var horiz = dir === 1 || dir === 2, sign = dir === 2 || dir === 8 ? 1 : -1;
+      var reach = H * 1.5;
+      // Rows and columns are measured from the thing the pointer is on, not just its tip, so the
+      // next item along a menu wins over a nearer one in the row below.
+      var at = document.elementFromPoint(px, py);
+      at = at && at.closest ? at.closest(JUMP) : null;
+      var from = at ? at.getBoundingClientRect() : { top: py, bottom: py, left: px, right: px };
+      if (from.width * from.height > W * H * 0.5) from = { top: py, bottom: py, left: px, right: px };
+      // Leaving its row (or column) costs this much on top of the distance.
+      var offLine = horiz ? W * 0.3 : H * 0.1;
+      var found = [];
+      var els = document.querySelectorAll(JUMP);
+      for (var i = 0; i < els.length; i++) {
+        var el = els[i], r = el.getBoundingClientRect();
+        if (r.width < 6 || r.height < 6) continue;
+        // Whole-page wrappers aren't a place to stop; a video or a player frame is.
+        if (r.width * r.height > W * H * 0.5 && el.tagName !== 'VIDEO' && el.tagName !== 'IFRAME') continue;
+        if (r.right < 0 || r.left > W || r.bottom < -reach || r.top > H + reach) continue;
+        if (horiz && (r.bottom < 0 || r.top > H)) continue;
+        if (el === at || px >= r.left && px <= r.right && py >= r.top && py <= r.bottom) continue;
+        var cx = (r.left + r.right) / 2, cy = (r.top + r.bottom) / 2;
+        var along = horiz ? sign * (cx - px) : sign * (cy - py);
+        var lo = horiz ? r.top : r.left, hi = horiz ? r.bottom : r.right;
+        var flo = horiz ? from.top : from.left, fhi = horiz ? from.bottom : from.right;
+        var across = hi < flo ? flo - hi : lo > fhi ? lo - fhi : 0;
+        // Ahead of the pointer, and roughly in line with it rather than far off to the side.
+        if (along < 8 || across > along * 3 + 24) continue;
+        found.push({ el: el, score: along + (across > 0 ? across * 2 + offLine : 0) });
+      }
+      found.sort(function (a, b) { return a.score - b.score; });
+      for (var j = 0; j < found.length && j < 30; j++) {
+        var e = found[j].el;
+        if (e.checkVisibility && !e.checkVisibility({ opacityProperty: true, visibilityProperty: true })) continue;
+        var b = e.getBoundingClientRect();
+        if (b.top < 0 || b.bottom > H) {
+          e.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
+          b = e.getBoundingClientRect();
+        }
+        var x = (b.left + b.right) / 2, y = (Math.max(0, b.top) + Math.min(H, b.bottom)) / 2;
+        // Something drawn over it (a cookie banner, say) is what a click would hit: skip it.
+        var top = document.elementFromPoint(x, y);
+        if (top && top !== e && !e.contains(top) && !top.contains(e)) continue;
+        return [x / W, y / H];
+      }
+      return null;
+    };
+  }
 })();
