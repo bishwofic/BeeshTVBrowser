@@ -25,7 +25,8 @@ pairs with [BEESH Launcher](https://github.com/bishwofic/BeeshTVLauncher) but wo
   fine grain so text stays easy to read.
 - **A pointer for the D-pad that jumps.** A tap on an arrow takes it straight to the next link,
   button, field or video that way, scrolling it into view if it's just off screen, like a games
-  console. Hold the arrow to move it freely instead: it starts slow for precise aim and speeds up.
+  console. It goes into video players too, onto their play, volume and fullscreen buttons, even when
+  the player is a frame from another site; on the browser's own bar it steps along its buttons. Hold the arrow to move it freely instead: it starts slow for precise aim and speeds up.
   Jumping can be turned off under **Settings → Sites**. OK clicks (hold for a long press), hovering opens menus, and pushing the pointer against
   any edge scrolls whatever is under it, inner panes included. Page Up / Down and Channel Up / Down
   scroll a screen at a time.

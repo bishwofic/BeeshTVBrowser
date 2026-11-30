@@ -568,61 +568,157 @@
   try { Object.defineProperty(navigator, 'webdriver', { get: function () { return false; } }); } catch (e) {}
 
   // 9. The pointer jumps from one clickable thing to the next (BrowserActivity.jump), as on a games
-  //    console: given where the pointer is (as a fraction of the window) and a direction (1 left,
-  //    2 right, 4 up, 8 down), finds the nearest link, button, field, video or frame that way, scrolls
-  //    it into view if it's just off screen, and returns where its middle is, or null for nothing
-  //    there. Top page only; things inside a frame from another site are reached by holding the arrow.
+  //    console. Given where the pointer is and a direction (1 left, 2 right, 4 up, 8 down), finds the
+  //    nearest link, button, field, video or frame that way, scrolls it into view if it's just off
+  //    screen, and answers where its middle is, or null for nothing there.
+  //    Video players usually sit in a frame from another site, which this page can't look into. So
+  //    with the pointer on a frame, the question goes to the frame (this same script runs there, and
+  //    in frames inside it), which wakes the player's controls and answers in its own coordinates; only
+  //    when nothing is left that way inside does the pointer leave the player. The answer reaches the
+  //    browser through the beeshtvJump channel (see BrowserActivity).
+  var JUMP = 'a[href],button,input:not([type=hidden]),select,textarea,summary,video,iframe,label[for],'
+      + '[role=button],[role=link],[role=tab],[role=menuitem],[role=option],[role=checkbox],[role=radio],'
+      + '[role=switch],[role=slider],[onclick],[tabindex]:not([tabindex="-1"]),[contenteditable=""],[contenteditable=true]';
+  // A player shows its controls when the mouse moves over it, and hides them again when it stops.
+  var wake = function (px, py) {
+    var el = document.elementFromPoint(px, py);
+    if (!el) return;
+    var at = { bubbles: true, cancelable: true, clientX: px, clientY: py, view: window };
+    try { el.dispatchEvent(new PointerEvent('pointermove', Object.assign({ pointerType: 'mouse', isPrimary: true }, at))); } catch (e) {}
+    ['mousemove', 'mouseover'].forEach(function (t) {
+      try { el.dispatchEvent(new MouseEvent(t, at)); } catch (e) {}
+    });
+  };
+  var inPlayer = function (px, py) {
+    var all = document.elementsFromPoint ? document.elementsFromPoint(px, py) : [];
+    for (var i = 0; i < all.length; i++) if (all[i].tagName === 'VIDEO') return true;
+    return false;
+  };
+  // The best place to jump to in this frame, in its own coordinates; null for nothing that way.
+  var search = function (px, py, dir) {
+    var W = window.innerWidth, H = window.innerHeight;
+    var horiz = dir === 1 || dir === 2, sign = dir === 2 || dir === 8 ? 1 : -1;
+    var reach = H * 1.5;
+    // Rows and columns are measured from the thing the pointer is on, not just its tip, so the
+    // next item along a menu wins over a nearer one in the row below.
+    var at = document.elementFromPoint(px, py);
+    at = at && at.closest ? at.closest(JUMP) : null;
+    var from = at ? at.getBoundingClientRect() : null;
+    if (!from || from.width * from.height > W * H * 0.5) from = { top: py, bottom: py, left: px, right: px };
+    // Leaving its row (or column) costs this much on top of the distance.
+    var offLine = horiz ? W * 0.3 : H * 0.1;
+    var found = [];
+    var els = document.querySelectorAll(JUMP);
+    for (var i = 0; i < els.length; i++) {
+      var el = els[i], r = el.getBoundingClientRect();
+      if (r.width < 6 || r.height < 6) continue;
+      // Whole-page wrappers aren't a place to stop; a video or a player frame is.
+      if (r.width * r.height > W * H * 0.5 && el.tagName !== 'VIDEO' && el.tagName !== 'IFRAME') continue;
+      if (r.right < 0 || r.left > W || r.bottom < -reach || r.top > H + reach) continue;
+      if (horiz && (r.bottom < 0 || r.top > H)) continue;
+      if (el === at || px >= r.left && px <= r.right && py >= r.top && py <= r.bottom) continue;
+      var cx = (r.left + r.right) / 2, cy = (r.top + r.bottom) / 2;
+      var along = horiz ? sign * (cx - px) : sign * (cy - py);
+      var lo = horiz ? r.top : r.left, hi = horiz ? r.bottom : r.right;
+      var flo = horiz ? from.top : from.left, fhi = horiz ? from.bottom : from.right;
+      var across = hi < flo ? flo - hi : lo > fhi ? lo - fhi : 0;
+      // Ahead of the pointer, and roughly in line with it rather than far off to the side: within
+      // 45 degrees first, and only if there's nothing there, a wider angle.
+      if (along < 8 || across > along * 3 + 24) continue;
+      found.push({ el: el, wide: across > along + 24, score: along + (across > 0 ? across * 2 + offLine : 0) });
+    }
+    found.sort(function (a, b) { return a.wide !== b.wide ? (a.wide ? 1 : -1) : a.score - b.score; });
+    // A player hides its controls (faded out, or visibility: hidden) while the video plays and shows
+    // them when the mouse moves, which landing on one does: where there's a video, a hidden control
+    // still counts.
+    // Only a hidden control in a row of them, as on a control bar; a lone hidden button (a closed
+    // panel's, say) stays out.
+    var player = document.getElementsByTagName('video').length > 0;
+    var isShown = function (el) { return !el.checkVisibility || el.checkVisibility({ opacityProperty: true, visibilityProperty: true }); };
+    var hiddenRows = [];
+    if (player) for (var h = 0; h < els.length; h++) {
+      var hr = els[h].getBoundingClientRect();
+      if (hr.width >= 6 && hr.height >= 6 && !isShown(els[h])) hiddenRows.push((hr.top + hr.bottom) / 2);
+    }
+    var inBar = function (el) {
+      var hr = el.getBoundingClientRect(), y = (hr.top + hr.bottom) / 2, n = 0;
+      for (var k = 0; k < hiddenRows.length; k++) if (Math.abs(hiddenRows[k] - y) < 20) n++;
+      return n >= 3;
+    };
+    for (var j = 0; j < found.length && j < 40; j++) {
+      var e = found[j].el;
+      var shown = isShown(e);
+      if (!shown && !(player && inBar(e))) continue;
+      var b = e.getBoundingClientRect();
+      if (b.top < 0 || b.bottom > H) {
+        e.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
+        b = e.getBoundingClientRect();
+      }
+      var x = (b.left + b.right) / 2, y = (Math.max(0, b.top) + Math.min(H, b.bottom)) / 2;
+      // Something drawn over it (a cookie banner, say) is what a click would hit: skip it. A hidden
+      // control can't be hit until it shows, so it isn't asked.
+      var top = shown ? document.elementFromPoint(x, y) : null;
+      if (top && top !== e && !e.contains(top) && !top.contains(e)) continue;
+      return [x, y];
+    }
+    return null;
+  };
+  // Questions sent into frames and not answered yet, by id.
+  var asked = {}, askedSeq = 0;
+  // Finds the next place in this frame or a frame inside it, and calls done([x, y] or null) within
+  // budget milliseconds; a frame inside gets a little less, so each answer gets back in time.
+  var jumpHere = function (px, py, dir, done, budget) {
+    var el = document.elementFromPoint(px, py);
+    if (el && el.tagName === 'IFRAME' && el.contentWindow && budget > 200) {
+      var r = el.getBoundingClientRect(), id = ++askedSeq, settled = false;
+      var answer = function (p) {
+        if (settled) return;
+        settled = true;
+        delete asked[id];
+        if (p) done([r.left + p[0], r.top + p[1]]);
+        else done(search(px, py, dir));
+      };
+      asked[id] = answer;
+      try {
+        el.contentWindow.postMessage({ beeshtvJump: { id: id, x: px - r.left, y: py - r.top, dir: dir, budget: budget - 120 } }, '*');
+      } catch (e) { answer(null); return; }
+      // A frame without this script (or a slow one) doesn't answer: carry on outside it.
+      setTimeout(function () { answer(null); }, budget - 60);
+      return;
+    }
+    if (!inPlayer(px, py)) { done(search(px, py, dir)); return; }
+    // On a player: its controls come up a moment after the mouse arrives, so look again a few
+    // times until they're there (or there's nothing that way).
+    wake(px, py);
+    var until = Date.now() + Math.min(500, budget - 100);
+    var attempt = function () {
+      var p = search(px, py, dir);
+      if (p || Date.now() >= until) done(p);
+      else { wake(px, py); setTimeout(attempt, 80); }
+    };
+    setTimeout(attempt, 60);
+  };
+  window.addEventListener('message', function (e) {
+    var d = e.data;
+    if (!d || typeof d !== 'object') return;
+    if (d.beeshtvJumpReply && asked[d.beeshtvJumpReply.id]) {
+      asked[d.beeshtvJumpReply.id](d.beeshtvJumpReply.p);
+    } else if (d.beeshtvJump && window.top !== window && e.source === window.parent) {
+      var q = d.beeshtvJump;
+      jumpHere(q.x, q.y, q.dir, function (p) {
+        try { e.source.postMessage({ beeshtvJumpReply: { id: q.id, p: p } }, '*'); } catch (x) {}
+      }, q.budget || 400);
+    }
+  });
   if (window.top === window) {
-    var JUMP = 'a[href],button,input:not([type=hidden]),select,textarea,summary,video,iframe,label[for],'
-        + '[role=button],[role=link],[role=tab],[role=menuitem],[role=option],[role=checkbox],[role=radio],'
-        + '[role=switch],[role=slider],[onclick],[tabindex]:not([tabindex="-1"]),[contenteditable=""],[contenteditable=true]';
-    window.__beeshtvJump = function (fx, fy, dir) {
-      var W = window.innerWidth, H = window.innerHeight, px = fx * W, py = fy * H;
-      var horiz = dir === 1 || dir === 2, sign = dir === 2 || dir === 8 ? 1 : -1;
-      var reach = H * 1.5;
-      // Rows and columns are measured from the thing the pointer is on, not just its tip, so the
-      // next item along a menu wins over a nearer one in the row below.
-      var at = document.elementFromPoint(px, py);
-      at = at && at.closest ? at.closest(JUMP) : null;
-      var from = at ? at.getBoundingClientRect() : { top: py, bottom: py, left: px, right: px };
-      if (from.width * from.height > W * H * 0.5) from = { top: py, bottom: py, left: px, right: px };
-      // Leaving its row (or column) costs this much on top of the distance.
-      var offLine = horiz ? W * 0.3 : H * 0.1;
-      var found = [];
-      var els = document.querySelectorAll(JUMP);
-      for (var i = 0; i < els.length; i++) {
-        var el = els[i], r = el.getBoundingClientRect();
-        if (r.width < 6 || r.height < 6) continue;
-        // Whole-page wrappers aren't a place to stop; a video or a player frame is.
-        if (r.width * r.height > W * H * 0.5 && el.tagName !== 'VIDEO' && el.tagName !== 'IFRAME') continue;
-        if (r.right < 0 || r.left > W || r.bottom < -reach || r.top > H + reach) continue;
-        if (horiz && (r.bottom < 0 || r.top > H)) continue;
-        if (el === at || px >= r.left && px <= r.right && py >= r.top && py <= r.bottom) continue;
-        var cx = (r.left + r.right) / 2, cy = (r.top + r.bottom) / 2;
-        var along = horiz ? sign * (cx - px) : sign * (cy - py);
-        var lo = horiz ? r.top : r.left, hi = horiz ? r.bottom : r.right;
-        var flo = horiz ? from.top : from.left, fhi = horiz ? from.bottom : from.right;
-        var across = hi < flo ? flo - hi : lo > fhi ? lo - fhi : 0;
-        // Ahead of the pointer, and roughly in line with it rather than far off to the side.
-        if (along < 8 || across > along * 3 + 24) continue;
-        found.push({ el: el, score: along + (across > 0 ? across * 2 + offLine : 0) });
-      }
-      found.sort(function (a, b) { return a.score - b.score; });
-      for (var j = 0; j < found.length && j < 30; j++) {
-        var e = found[j].el;
-        if (e.checkVisibility && !e.checkVisibility({ opacityProperty: true, visibilityProperty: true })) continue;
-        var b = e.getBoundingClientRect();
-        if (b.top < 0 || b.bottom > H) {
-          e.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'instant' });
-          b = e.getBoundingClientRect();
-        }
-        var x = (b.left + b.right) / 2, y = (Math.max(0, b.top) + Math.min(H, b.bottom)) / 2;
-        // Something drawn over it (a cookie banner, say) is what a click would hit: skip it.
-        var top = document.elementFromPoint(x, y);
-        if (top && top !== e && !e.contains(top) && !top.contains(e)) continue;
-        return [x / W, y / H];
-      }
-      return null;
+    // Called by the browser with the pointer as a fraction of the window; answers on the channel.
+    window.__beeshtvJump = function (fx, fy, dir, id) {
+      if (typeof beeshtvJump === 'undefined') return false;
+      var W = window.innerWidth, H = window.innerHeight;
+      jumpHere(fx * W, fy * H, dir, function (p) {
+        beeshtvJump.postMessage(JSON.stringify({ id: id, p: p ? [p[0] / W, p[1] / H] : null }));
+      }, 1000);
+      return true;
     };
   }
 })();

@@ -580,6 +580,13 @@ public class BrowserActivity extends Activity {
             WebSettingsCompat.setRequestedWithHeaderOriginAllowList(s, java.util.Collections.emptySet());
         }
         installFrameFix(t, w);
+        // Where the pointer jumps to; the page answers here, from inside a player's frame too.
+        if (WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) {
+            WebViewCompat.addWebMessageListener(w, "beeshtvJump", java.util.Collections.singleton("*"),
+                    (view, message, origin, isMainFrame, reply) -> {
+                        if (isMainFrame && view == web) jumpAnswer(message.getData());
+                    });
+        }
 
         w.setWebViewClient(new WebViewClient() {
             @Override
@@ -1417,6 +1424,13 @@ public class BrowserActivity extends Activity {
         mouse(MotionEvent.ACTION_HOVER_MOVE, 0, 0);
     };
 
+    private void wiggle() {
+        cursor.moveTo(cursor.pointerX() + 1, cursor.pointerY());
+        mouse(MotionEvent.ACTION_HOVER_MOVE, 0, 0);
+        cursor.moveTo(cursor.pointerX() - 1, cursor.pointerY());
+        mouse(MotionEvent.ACTION_HOVER_MOVE, 0, 0);
+    }
+
     /** Hover and wheel scrolls go to the page as a mouse at the pointer, so menus open and inner panes scroll. */
     private void mouse(int action, float dx, float dy) {
         if (web == null) return;
@@ -1474,7 +1488,9 @@ public class BrowserActivity extends Activity {
         if (!jumps) { cursor.press(dir, down); return; }
         if (down) {
             if (e.getRepeatCount() > 0) return;
-            jump(dir);
+            // On the bar, left and right step along its buttons and up stays put; down goes into the page.
+            if (cursor.pointerY() < pages.getTop() && dir != CursorView.DOWN) jumpInBar(dir);
+            else jump(dir);
             Runnable r = () -> { gliding |= dir; cursor.press(dir, true); };
             glideLater[dir] = r;
             main.postDelayed(r, GLIDE_AFTER_MS);
@@ -1485,45 +1501,96 @@ public class BrowserActivity extends Activity {
         }
     }
 
-    /** Asks the page for the next thing to click that way (frames.js, part 9) and slides the pointer there. */
+    /** To the next button along the bar that way; the bar is ours, so no asking the page. */
+    private void jumpInBar(int dir) {
+        cursor.wake();
+        if (dir != CursorView.LEFT && dir != CursorView.RIGHT) return;
+        List<View> buttons = new ArrayList<>();
+        collectClickable(bar, buttons);
+        int[] origin = new int[2], at = new int[2];
+        root.getLocationInWindow(origin);
+        float px = cursor.pointerX(), py = cursor.pointerY(), best = Float.MAX_VALUE;
+        float[] to = null;
+        for (View b : buttons) {
+            b.getLocationInWindow(at);
+            float cx = at[0] - origin[0] + b.getWidth() / 2f, cy = at[1] - origin[1] + b.getHeight() / 2f;
+            // The one under the pointer isn't a step away.
+            if (px >= at[0] - origin[0] && px <= at[0] - origin[0] + b.getWidth()
+                    && py >= at[1] - origin[1] && py <= at[1] - origin[1] + b.getHeight()) continue;
+            float along = dir == CursorView.RIGHT ? cx - px : px - cx;
+            if (along < dp(4)) continue;
+            float score = along + Math.abs(cy - py) * 2;
+            if (score < best) { best = score; to = new float[]{cx, cy}; }
+        }
+        if (to != null) cursor.glideTo(to[0], to[1]);
+    }
+
+    private static void collectClickable(View v, List<View> out) {
+        if (v.getVisibility() != View.VISIBLE || v.getWidth() == 0) return;
+        if (v.isClickable()) { out.add(v); return; }
+        if (v instanceof android.view.ViewGroup) {
+            android.view.ViewGroup g = (android.view.ViewGroup) v;
+            for (int i = 0; i < g.getChildCount(); i++) collectClickable(g.getChildAt(i), out);
+        }
+    }
+
+    private int jumpId;
+    private final Runnable jumpGiveUp = () -> endJump(jumpId, null, false);
+
+    /**
+     * Asks the page for the next thing to click that way (frames.js, part 9), which answers on the
+     * beeshtvJump channel (a player in a frame takes a moment), and slides the pointer there.
+     */
     private void jump(int dir) {
         cursor.wake();
         // One at a time, each from where the last one landed.
         if (jumping != 0) { jumpNext = dir; return; }
         jumping = dir;
+        int id = ++jumpId;
         WebView w = web;
+        // A real mouse move first: players show their hidden controls for it. Chrome ignores a move
+        // to where the mouse already is, so it goes a pixel aside and back.
+        wiggle();
         float fx = (cursor.pointerX() - pages.getLeft()) / Math.max(1, pages.getWidth());
         float fy = (cursor.pointerY() - pages.getTop()) / Math.max(1, pages.getHeight());
         w.evaluateJavascript("typeof window.__beeshtvJump=='function'?window.__beeshtvJump("
-                + fx + "," + fy + "," + dir + "):false", v -> {
-            jumping = 0;
-            if (w != web) return;
-            float[] to = parsePoint(v);
-            if (to != null) {
-                cursor.glideTo(pages.getLeft() + to[0] * pages.getWidth(), pages.getTop() + to[1] * pages.getHeight());
-            } else if ("null".equals(v) && (dir == CursorView.DOWN || dir == CursorView.UP)
-                    && w.canScrollVertically(dir == CursorView.DOWN ? 1 : -1)) {
-                // Nothing more that way on screen: scroll on.
-                mouse(MotionEvent.ACTION_SCROLL, 0, (dir == CursorView.DOWN ? 1 : -1) * pages.getHeight() * 0.5f);
-            } else {
-                // The edge of the page (to the bar, say), or a page this can't read: one step instead.
-                cursor.nudge(dir, dp(48));
-            }
-            int next = jumpNext;
-            jumpNext = 0;
-            if (next != 0) jump(next);
+                + fx + "," + fy + "," + dir + "," + id + "):false", v -> {
+            // A page this can't read (or an old WebView without the channel): one step instead.
+            if (!"true".equals(v)) endJump(id, null, false);
         });
+        main.removeCallbacks(jumpGiveUp);
+        main.postDelayed(jumpGiveUp, 1300);
     }
 
-    /** "[0.4,0.7]" from the page; null for anything else. */
-    private static float[] parsePoint(String v) {
-        if (v == null || !v.startsWith("[")) return null;
+    /** The page's answer: {"id": 3, "p": [0.4, 0.7]}, or p null for nothing that way. */
+    private void jumpAnswer(String json) {
         try {
-            org.json.JSONArray a = new org.json.JSONArray(v);
-            return new float[]{(float) a.getDouble(0), (float) a.getDouble(1)};
-        } catch (org.json.JSONException e) {
-            return null;
+            org.json.JSONObject o = new org.json.JSONObject(json);
+            org.json.JSONArray p = o.optJSONArray("p");
+            endJump(o.getInt("id"), p == null ? null : new float[]{(float) p.getDouble(0), (float) p.getDouble(1)}, true);
+        } catch (org.json.JSONException | NullPointerException e) {
+            // Not ours.
         }
+    }
+
+    private void endJump(int id, float[] to, boolean answered) {
+        if (id != jumpId || jumping == 0) return;
+        int dir = jumping;
+        jumping = 0;
+        main.removeCallbacks(jumpGiveUp);
+        if (to != null) {
+            cursor.glideTo(pages.getLeft() + to[0] * pages.getWidth(), pages.getTop() + to[1] * pages.getHeight());
+        } else if (answered && web != null && (dir == CursorView.DOWN || dir == CursorView.UP)
+                && web.canScrollVertically(dir == CursorView.DOWN ? 1 : -1)) {
+            // Nothing more that way on screen: scroll on.
+            mouse(MotionEvent.ACTION_SCROLL, 0, (dir == CursorView.DOWN ? 1 : -1) * pages.getHeight() * 0.5f);
+        } else {
+            // The edge of the page (to the bar, say), or a page this can't read: one step instead.
+            cursor.nudge(dir, dp(48));
+        }
+        int next = jumpNext;
+        jumpNext = 0;
+        if (next != 0) jump(next);
     }
 
     private void scrollPage(int dir) {

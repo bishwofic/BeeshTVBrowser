@@ -3,7 +3,6 @@ package com.beeshtv.browser;
 import android.content.Context;
 import android.graphics.Canvas;
 import android.graphics.Paint;
-import android.graphics.Path;
 import android.os.SystemClock;
 import android.view.View;
 
@@ -25,9 +24,9 @@ final class CursorView extends View {
     static final int LEFT = 1, RIGHT = 2, UP = 4, DOWN = 8;
     private static final long FADE_AFTER_MS = 6000;
 
-    private final Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG), edge = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private final Path arrow = new Path();
-    private final float minSpeed, maxSpeed, pad;
+    private final Paint ring = new Paint(Paint.ANTI_ALIAS_FLAG), edge = new Paint(Paint.ANTI_ALIAS_FLAG),
+            fill = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final float minSpeed, maxSpeed, pad, radius, stroke;
     private Listener listener;
     private float x = -1, y = -1;
     private int held;
@@ -38,32 +37,24 @@ final class CursorView extends View {
         float d = c.getResources().getDisplayMetrics().density;
         minSpeed = 4 * d;
         maxSpeed = 26 * d;
-        pad = 6 * d;
-        float s = 22 * d;
-        fill.setColor(0xFFFFFFFF);
-        edge.setColor(0xD9000000);
+        // A solid white dot with its hot spot in the middle and two rings round it, dark then white, so
+        // it shows on dark and white pages alike.
+        pad = sizePx(c) / 2f;
+        radius = 8 * d;
+        stroke = 2.4f * d;
         edge.setStyle(Paint.Style.STROKE);
-        edge.setStrokeWidth(1.6f * d);
-        edge.setStrokeJoin(Paint.Join.ROUND);
-        // A classic arrow with its tip at (pad, pad), the pointer's hot spot.
-        arrow.moveTo(0, 0);
-        arrow.lineTo(0, s);
-        arrow.lineTo(s * 0.27f, s * 0.75f);
-        arrow.lineTo(s * 0.45f, s * 1.08f);
-        arrow.lineTo(s * 0.6f, s * 1.0f);
-        arrow.lineTo(s * 0.43f, s * 0.68f);
-        arrow.lineTo(s * 0.75f, s * 0.68f);
-        arrow.close();
-        arrow.offset(pad, pad);
-        // A soft drop shadow so it shows on white pages too. Path shadows need software drawing, which
-        // is cheap at this size and only happens once: moving is a translation.
-        fill.setShadowLayer(3 * d, 0, 1.2f * d, 0x66000000);
-        setLayerType(LAYER_TYPE_SOFTWARE, null);
+        edge.setStrokeWidth(stroke);
+        edge.setColor(0xE6000000);
+        ring.setStyle(Paint.Style.STROKE);
+        ring.setStrokeWidth(1.8f * d);
+        ring.setColor(0xFFFFFFFF);
+        fill.setStyle(Paint.Style.FILL);
+        fill.setColor(0xFFFFFFFF);
         // Hidden until the first press puts it in the middle of the screen.
         setAlpha(0f);
     }
 
-    /** The arrow plus room for its shadow. */
+    /** The ring plus room for its edge. */
     static int sizePx(Context c) {
         return Math.round(36 * c.getResources().getDisplayMetrics().density);
     }
@@ -188,7 +179,8 @@ final class CursorView extends View {
 
     @Override
     protected void onDraw(Canvas c) {
-        c.drawPath(arrow, fill);
-        c.drawPath(arrow, edge);
+        c.drawCircle(pad, pad, radius, fill);
+        c.drawCircle(pad, pad, radius + stroke / 2, edge);
+        c.drawCircle(pad, pad, radius + stroke + ring.getStrokeWidth() / 2, ring);
     }
 }
