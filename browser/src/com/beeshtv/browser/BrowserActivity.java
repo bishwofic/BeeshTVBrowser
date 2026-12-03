@@ -1559,7 +1559,7 @@ public class BrowserActivity extends Activity {
             if (!"true".equals(v)) endJump(id, null, false);
         });
         main.removeCallbacks(jumpGiveUp);
-        main.postDelayed(jumpGiveUp, 1300);
+        main.postDelayed(jumpGiveUp, 2300);
     }
 
     /** The page's answer: {"id": 3, "p": [0.4, 0.7]}, or p null for nothing that way. */

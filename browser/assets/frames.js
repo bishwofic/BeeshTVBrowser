@@ -564,6 +564,46 @@
     }, 300);
   }
 
+  // 7b. A stream that stalls into a slide show mends itself (Lighter pages). A player left playing a
+  //     long time can end up feeding the TV's decoder slower than the video runs, so most frames come
+  //     out late and are dropped; a fresh start of the player plays smoothly again. When a playing
+  //     video drops more than half its frames for 15 seconds, it's put back in step first (a live
+  //     stream to its live edge, anything else to where it is); if that doesn't help, a player in a
+  //     frame is loaded again, at most once every 3 minutes.
+  if (window.__beeshtvLight) {
+    var mend = function (v) {
+      v.__beeshtvMends = (v.__beeshtvMends || 0) + 1;
+      if (v.__beeshtvMends === 1) {
+        try {
+          var s = v.seekable, live = !isFinite(v.duration) || v.duration > 86400;
+          if (live && s.length) v.currentTime = Math.max(s.start(s.length - 1), s.end(s.length - 1) - 4);
+          else v.currentTime = v.currentTime;
+        } catch (e) {}
+        return;
+      }
+      if (window.top === window) return;
+      var key = '__beeshtvMended', now = Date.now(), last = 0;
+      try { last = +sessionStorage.getItem(key) || 0; } catch (e) {}
+      if (now - last < 180000) return;
+      try { sessionStorage.setItem(key, String(now)); } catch (e) {}
+      location.reload();
+    };
+    setInterval(function () {
+      var vs = document.getElementsByTagName('video');
+      for (var i = 0; i < vs.length; i++) {
+        var v = vs[i];
+        if (v.paused || v.ended || v.readyState < 2 || !v.getVideoPlaybackQuality) { v.__beeshtvQ = null; continue; }
+        var q = v.getVideoPlaybackQuality(), was = v.__beeshtvQ;
+        v.__beeshtvQ = { total: q.totalVideoFrames, dropped: q.droppedVideoFrames, bad: was ? was.bad : 0 };
+        if (!was) continue;
+        var shown = q.totalVideoFrames - was.total, lost = q.droppedVideoFrames - was.dropped;
+        v.__beeshtvQ.bad = shown >= 20 && lost / shown > 0.5 ? was.bad + 1 : 0;
+        if (v.__beeshtvQ.bad >= 3) { v.__beeshtvQ.bad = 0; mend(v); }
+        else if (v.__beeshtvQ.bad === 0 && v.__beeshtvMends && shown >= 20) v.__beeshtvMends = 0;
+      }
+    }, 5000);
+  }
+
   // 8. Read as a regular browser to players that check.
   try { Object.defineProperty(navigator, 'webdriver', { get: function () { return false; } }); } catch (e) {}
 
@@ -717,7 +757,7 @@
       var W = window.innerWidth, H = window.innerHeight;
       jumpHere(fx * W, fy * H, dir, function (p) {
         beeshtvJump.postMessage(JSON.stringify({ id: id, p: p ? [p[0] / W, p[1] / H] : null }));
-      }, 1000);
+      }, 2000);
       return true;
     };
   }

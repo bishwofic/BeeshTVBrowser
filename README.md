@@ -61,7 +61,9 @@ pairs with [BEESH Launcher](https://github.com/bishwofic/BeeshTVLauncher) but wo
   button appears at the bottom for a few seconds. The screen stays on while a video plays, so the TV's
   screensaver and display timer wait, and with **Lighter pages** on the page behind it drops its blur
   and looping animations until the video stops. Lighter pages also stops stream players sharing
-  video with other viewers (peer-to-peer over WebRTC), which costs a TV a core and stalls the stream.
+  video with other viewers (peer-to-peer over WebRTC), which costs a TV a core and stalls the stream,
+  and mends a stream that has turned into a slide show: one dropping most of its frames is put back in
+  step, and if that doesn't help its player is loaded again.
 - **Downloads**, under History: files from websites are saved by the TV's own download service to its
   Downloads folder, with progress, and a button to open them when they're done. Apps (APKs) open in
   the TV's installer; pictures, videos and music with no app to open them open in a tab.
