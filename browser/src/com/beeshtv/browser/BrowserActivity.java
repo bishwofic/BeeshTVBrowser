@@ -272,7 +272,8 @@ public class BrowserActivity extends Activity {
             showSheet(Start.Page.valueOf(b.getString("page", "SETTINGS")));
         }
         else if (b != null && b.getBoolean("on_start", true)) showStart(Start.Page.valueOf(b.getString("page", "HOME")));
-        else if (b != null && !tab.empty()) hideStart();
+        // Opening the browser again picks up the tab you were on; Home only when that tab is empty.
+        else if (!tab.empty()) hideStart();
         else showStart(Start.Page.HOME);
         // First time: the setup list (default browser, microphone, updates) before anything else.
         if (b == null && url == null && !sp.getBoolean("welcomed", false)) showStart(Start.Page.WELCOME);
@@ -504,6 +505,8 @@ public class BrowserActivity extends Activity {
     static final class PageView extends WebView {
         /** The TV's own keyboard may type here (the phone key on ours): see useTvKeyboard. */
         boolean ime;
+        /** Its user agent, for fetches off the main thread, where the WebView can't be asked (Segments). */
+        volatile String agent;
         PageView(android.content.Context c) { super(c); }
         @Override public InputConnection onCreateInputConnection(EditorInfo out) { return ime ? super.onCreateInputConnection(out) : null; }
         @Override public boolean onCheckIsTextEditor() { return ime && super.onCheckIsTextEditor(); }
@@ -572,6 +575,7 @@ public class BrowserActivity extends Activity {
         s.setMixedContentMode(WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE);
         s.setAllowFileAccess(false);
         s.setUserAgentString(tvUA);
+        if (w instanceof PageView) ((PageView) w).agent = tvUA;
         CookieManager.getInstance().setAcceptCookie(true);
         CookieManager.getInstance().setAcceptThirdPartyCookies(w, true);
         // WebView tells every site which app it's in (X-Requested-With); players use it to refuse
@@ -618,7 +622,15 @@ public class BrowserActivity extends Activity {
                 // A whole site the DNS service blocks (malware, phishing, and for AdGuard ads too).
                 if (r.isForMainFrame()) return dns.blocks(host, true) ? blockedPage(host) : null;
                 // Ads and trackers inside the page, unless they're allowed on this site.
-                if (adsAllowed(t.host) || !adblock.blocks(host) && !dns.blocks(host, false)) return null;
+                if (adsAllowed(t.host) || !adblock.blocks(host) && !dns.blocks(host, false)) {
+                    // A live stream's pieces over several connections, for servers far away (Segments).
+                    String agent = v instanceof PageView ? ((PageView) v).agent : null;
+                    try {
+                        return agent != null && Segments.wants(r) ? Segments.fetch(r, agent) : null;
+                    } catch (Throwable e) {
+                        return null;
+                    }
+                }
                 int n = t.blocked.incrementAndGet();
                 if (t == tab) main.post(() -> { if (t == tab) showBlocked(n); });
                 return BLOCKED;
@@ -637,6 +649,17 @@ public class BrowserActivity extends Activity {
 
             @Override
             public void onPageCommitVisible(WebView v, String url) { readColor(t, v); }
+
+            // Sites that change page without loading one (ppv's stream pages, say): the bar follows,
+            // and the tab remembers the page, so opening the browser again comes back to it.
+            @Override
+            public void doUpdateVisitedHistory(WebView v, String url, boolean reload) {
+                if (reload) return;
+                main.post(() -> {
+                    saveTabs();
+                    if (t == tab) refreshBar();
+                });
+            }
 
             @Override
             public void onPageFinished(WebView v, String url) {
@@ -1002,6 +1025,7 @@ public class BrowserActivity extends Activity {
             }
             WebSettingsCompat.setUserAgentMetadata(s, desktop ? desktopHints : tvHints);
         }
+        if (w instanceof PageView) ((PageView) w).agent = want;
         if (want.equals(s.getUserAgentString())) return false;
         s.setUserAgentString(want);
         return true;

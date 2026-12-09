@@ -51,6 +51,10 @@ pairs with [BEESH Launcher](https://github.com/bishwofic/BeeshTVLauncher) but wo
 - **Video players that just play.** Players inside frames often stop with "sandboxed iframe" or
   "disable your popup blocker" messages. Frames are never sandboxed, pop-ups get a harmless stand-in
   instead of a window, and the browser doesn't tell sites it's an app (no X-Requested-With header).
+- **Streams from far-away servers keep up.** A live stream comes in pieces of a few seconds each, and
+  from a server on the other side of the world one connection carries less than a 1080p stream
+  needs, so it plays, stops for more, and the player reloads. Each piece is fetched over four
+  connections at once instead, which together keep ahead of the picture.
 - **Pop-ups blocked**: a link you click opens in the tab, anything a page tries to open on its own
   doesn't.
 - **Desktop site** per site, for the odd site that still needs a Windows browser; every site already
@@ -67,6 +71,8 @@ pairs with [BEESH Launcher](https://github.com/bishwofic/BeeshTVLauncher) but wo
 - **Downloads**, under History: files from websites are saved by the TV's own download service to its
   Downloads folder, with progress, and a button to open them when they're done. Apps (APKs) open in
   the TV's installer; pictures, videos and music with no app to open them open in a tab.
+- **Back where you left off**: opening the browser again brings back the tab you were on, at the page
+  you were on (stream pages that change without loading included), not the home page.
 - **Opens web links from other apps**: choose BEESH Browser and Always when the TV asks.
 - **Updates itself** from this repo's GitHub releases, like BEESH Launcher.
 - Small: about 500 KB, since the page engine is the TV's own.

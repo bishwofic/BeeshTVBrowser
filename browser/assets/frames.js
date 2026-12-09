@@ -618,7 +618,11 @@
   //    browser through the beeshtvJump channel (see BrowserActivity).
   var JUMP = 'a[href],button,input:not([type=hidden]),select,textarea,summary,video,iframe,label[for],'
       + '[role=button],[role=link],[role=tab],[role=menuitem],[role=option],[role=checkbox],[role=radio],'
-      + '[role=switch],[role=slider],[onclick],[tabindex]:not([tabindex="-1"]),[contenteditable=""],[contenteditable=true]';
+      + '[role=switch],[role=slider],[onclick],[tabindex]:not([tabindex="-1"]),[contenteditable=""],[contenteditable=true],'
+      // Player controls drawn as plain divs, with no role or tabindex to go by: Clappr's volume icon
+      // and bar, Fluid Player's buttons and Flowplayer's volume.
+      + '.drawer-icon-container[data-volume],.bar-container[data-volume],.fluid_button,.fluid_control_volume_container,'
+      + '.fp-volumebtn,.fp-volumebar';
   // A player shows its controls when the mouse moves over it, and hides them again when it stops.
   var wake = function (px, py) {
     var el = document.elementFromPoint(px, py);
