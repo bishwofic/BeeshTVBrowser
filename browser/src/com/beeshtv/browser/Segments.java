@@ -54,11 +54,26 @@ final class Segments {
 
     /** The piece, fetched over several connections; null to let the WebView fetch it itself. */
     static WebResourceResponse fetch(WebResourceRequest r, String userAgent) {
-        String url = r.getUrl().toString();
-        Map<String, String> headers = requestHeaders(r, url, userAgent);
+        Map<String, String> base = requestHeaders(r, userAgent);
+        String at = r.getUrl().toString();
+        Map<String, String> headers = withCookies(base, at);
         HttpURLConnection first = null;
         try {
-            first = open(url, headers, null);
+            // Redirects are followed here, so the piece's real address (a CDN, often) is known once
+            // and the other connections go straight to it, and each server gets only its own cookies.
+            for (int hop = 0; ; hop++) {
+                first = open(at, headers, null);
+                int code = first.getResponseCode();
+                String to = first.getHeaderField("Location");
+                if (code < 300 || code >= 400 || to == null) break;
+                // Read to the end rather than disconnect, so the connection is kept for the next piece.
+                release(first);
+                first = null;
+                if (hop >= 5) return null;
+                at = new URL(new URL(at), to).toString();
+                if (!at.startsWith("https:") && !at.startsWith("http:")) return null;
+                headers = withCookies(base, at);
+            }
             int code = first.getResponseCode();
             long length = first.getContentLengthLong();
             if (code != 200) { first.disconnect(); return null; }
@@ -70,14 +85,16 @@ final class Segments {
                 body = first.getInputStream();
             } else {
                 long part = (length + PARTS - 1) / PARTS;
+                String target = at;
+                Map<String, String> sent = headers;
                 // The other parts start now, alongside the first.
                 @SuppressWarnings("unchecked")
                 Future<byte[]>[] rest = new Future[PARTS - 1];
                 for (int i = 1; i < PARTS; i++) {
                     long from = i * part, to = Math.min(length, (i + 1) * part) - 1;
-                    rest[i - 1] = POOL.submit(() -> range(url, headers, from, to));
+                    rest[i - 1] = POOL.submit(() -> range(target, sent, from, to));
                 }
-                body = new Joined(first, part, rest, url, headers, length);
+                body = new Joined(first, part, rest, target, sent, length);
             }
             return response(first, body, length);
         } catch (Exception e) {
@@ -86,10 +103,19 @@ final class Segments {
         }
     }
 
-    private static Map<String, String> requestHeaders(WebResourceRequest r, String url, String userAgent) {
-        Map<String, String> h = new HashMap<>(r.getRequestHeaders());
+    /** The page's request as the WebView would send it, less cookies (see withCookies). */
+    private static Map<String, String> requestHeaders(WebResourceRequest r, String userAgent) {
+        Map<String, String> h = new HashMap<>();
+        for (Map.Entry<String, String> e : r.getRequestHeaders().entrySet())
+            if (!"cookie".equalsIgnoreCase(e.getKey())) h.put(e.getKey(), e.getValue());
         h.put("User-Agent", userAgent);
         h.put("Accept-Encoding", "identity");
+        return h;
+    }
+
+    /** The headers plus the cookies of the server at this address, and no other's. */
+    private static Map<String, String> withCookies(Map<String, String> base, String url) {
+        Map<String, String> h = new HashMap<>(base);
         String cookies = CookieManager.getInstance().getCookie(url);
         if (cookies != null && !cookies.isEmpty()) h.put("Cookie", cookies);
         return h;
@@ -97,6 +123,7 @@ final class Segments {
 
     private static HttpURLConnection open(String url, Map<String, String> headers, String range) throws IOException {
         HttpURLConnection c = (HttpURLConnection) new URL(url).openConnection();
+        c.setInstanceFollowRedirects(false);
         c.setConnectTimeout(TIMEOUT_MS);
         c.setReadTimeout(TIMEOUT_MS);
         c.setUseCaches(false);
@@ -119,6 +146,23 @@ final class Segments {
             if (out.size() != n) throw new IOException("short range");
             return out.toByteArray();
         } finally {
+            // A fresh connection each time: keeping them for the next piece measured no faster, and
+            // a new one starts without what a stalled one may have left behind.
+            c.disconnect();
+        }
+    }
+
+    /** Reads a small answer (a redirect) to its end, so its connection can be used again. */
+    private static void release(HttpURLConnection c) {
+        try {
+            InputStream in = c.getResponseCode() >= 400 ? c.getErrorStream() : c.getInputStream();
+            if (in != null) {
+                byte[] buf = new byte[8192];
+                int total = 0;
+                for (int k; total < 65536 && (k = in.read(buf)) > 0; ) total += k;
+                in.close();
+            }
+        } catch (IOException e) {
             c.disconnect();
         }
     }
