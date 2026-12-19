@@ -715,16 +715,22 @@
     var el = document.elementFromPoint(px, py);
     if (el && el.tagName === 'IFRAME' && el.contentWindow && budget > 200) {
       var r = el.getBoundingClientRect(), id = ++askedSeq, settled = false;
+      // The frame counts in its own pixels, which aren't this page's when the page is zoomed (the
+      // bar's zoom sets CSS zoom on it) or the frame is scaled: on screen the frame is r wide, to
+      // itself clientWidth. Its content starts inside its border.
+      var sx = el.clientWidth > 0 ? r.width / (el.clientWidth + el.clientLeft * 2) : 1;
+      var sy = el.clientHeight > 0 ? r.height / (el.clientHeight + el.clientTop * 2) : 1;
+      var ox = r.left + el.clientLeft * sx, oy = r.top + el.clientTop * sy;
       var answer = function (p) {
         if (settled) return;
         settled = true;
         delete asked[id];
-        if (p) done([r.left + p[0], r.top + p[1]]);
+        if (p) done([ox + p[0] * sx, oy + p[1] * sy]);
         else done(search(px, py, dir));
       };
       asked[id] = answer;
       try {
-        el.contentWindow.postMessage({ beeshtvJump: { id: id, x: px - r.left, y: py - r.top, dir: dir, budget: budget - 120 } }, '*');
+        el.contentWindow.postMessage({ beeshtvJump: { id: id, x: (px - ox) / sx, y: (py - oy) / sy, dir: dir, budget: budget - 120 } }, '*');
       } catch (e) { answer(null); return; }
       // A frame without this script (or a slow one) doesn't answer: carry on outside it.
       setTimeout(function () { answer(null); }, budget - 60);

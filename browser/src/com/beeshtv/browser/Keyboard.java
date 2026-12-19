@@ -27,11 +27,13 @@ final class Keyboard extends FrameLayout {
         void backspace();
         void enter();
         void closed();
+        /** Moves the text cursor one place left (-1) or right (1); a selection collapses to that end. */
+        default void caret(int dir) { }
     }
 
     // Special keys.
     private static final String SHIFT = "⇧", BACK = "⌫", SYMBOLS = "#+=", LETTERS = "abc", SPACE = " ", GO = "Go",
-            HIDE = "hide", MIC = "mic", PHONE = "phone";
+            HIDE = "hide", MIC = "mic", PHONE = "phone", CARET_L = "◀", CARET_R = "▶";
     /** Keys of the suggestion strip: this, then the suggestion's place in the list. */
     private static final String PICK = "\u0001";
 
@@ -46,14 +48,14 @@ final class Keyboard extends FrameLayout {
             {"q", "w", "e", "r", "t", "y", "u", "i", "o", "p"},
             {"a", "s", "d", "f", "g", "h", "j", "k", "l", BACK},
             {SHIFT, "z", "x", "c", "v", "b", "n", "m", ".", "-"},
-            {SYMBOLS, ".com", "/", MIC, PHONE, SPACE, "@", HIDE, GO},
+            {SYMBOLS, ".com", "/", MIC, PHONE, CARET_L, SPACE, CARET_R, "@", HIDE, GO},
     };
     private static final String[][] SYMBOL_ROWS = {
             {"1", "2", "3", "4", "5", "6", "7", "8", "9", "0"},
             {"!", "@", "#", "$", "%", "&", "*", "(", ")", "?"},
             {"-", "_", "=", "+", ":", ";", "'", "\"", ",", BACK},
             {"~", "`", "|", "\\", "<", ">", "[", "]", "{", "}"},
-            {LETTERS, ".com", "/", MIC, PHONE, SPACE, ".", HIDE, GO},
+            {LETTERS, ".com", "/", MIC, PHONE, CARET_L, SPACE, CARET_R, ".", HIDE, GO},
     };
     /** Width of a key in units, ten units to a row. */
     private static float units(String k) {
@@ -228,7 +230,10 @@ final class Keyboard extends FrameLayout {
                 line.addView(v, p);
                 inRow.add(v);
             }
-            line.setWeightSum(10f);
+            // A row with more keys (the bottom one, with the cursor keys) fits them in the same width.
+            float sum = 0;
+            for (String k : r) sum += units(k);
+            line.setWeightSum(Math.max(10f, sum));
             line.setGravity(Gravity.CENTER_HORIZONTAL);
             rows.addView(line, new LinearLayout.LayoutParams(-1, -2));
             keys.add(inRow);
@@ -241,7 +246,8 @@ final class Keyboard extends FrameLayout {
     private View keyView(String k) {
         Context c = getContext();
         boolean special = k.equals(SHIFT) || k.equals(BACK) || k.equals(SYMBOLS) || k.equals(LETTERS)
-                || k.equals(GO) || k.equals(".com") || k.equals(HIDE) || k.equals(MIC) || k.equals(PHONE);
+                || k.equals(GO) || k.equals(".com") || k.equals(HIDE) || k.equals(MIC) || k.equals(PHONE)
+                || k.equals(CARET_L) || k.equals(CARET_R);
         int ink = k.equals(GO) ? Ui.BG : special ? Ui.TEXT_2 : Ui.TEXT;
         // Ink turns dark on the lime key.
         ColorStateList inks = inks(k.equals(SHIFT) && shift ? Ui.TEXT : k.equals(SPACE) ? Ui.TEXT_3 : ink);
@@ -324,6 +330,8 @@ final class Keyboard extends FrameLayout {
             case MIC: if (mic != null) mic.run(); return;
             case PHONE: if (phone != null) phone.run(); return;
             case GO: target.enter(); return;
+            case CARET_L: target.caret(-1); return;
+            case CARET_R: target.caret(1); return;
             default:
                 if (k.startsWith(PICK)) {
                     int i = Integer.parseInt(k.substring(1));

@@ -1779,6 +1779,17 @@ public class BrowserActivity extends Activity {
                 keyboard.suggest(shownUrl ? null : history.match(t, 4));
             }
         });
+        // The first click selects the whole field (an address to replace); clicking it again puts the
+        // cursor where you click, to change part of it, as in a desktop browser.
+        final boolean[] focusedAtDown = {false};
+        field.setOnTouchListener((v, ev) -> {
+            if (ev.getAction() == MotionEvent.ACTION_DOWN) focusedAtDown[0] = v.hasFocus();
+            else if (ev.getAction() == MotionEvent.ACTION_UP && focusedAtDown[0]) {
+                int at = field.getOffsetForPosition(ev.getX(), ev.getY());
+                if (at >= 0) field.post(() -> field.setSelection(Math.min(at, field.length())));
+            }
+            return false;
+        });
         // Clicking a field that already has focus brings the keyboard back after it was put away.
         field.setOnClickListener(v -> { if (!physicalKeyboard && !keyboard.isOpen()) showKeyboard(fieldTarget(field)); });
     }
@@ -1842,6 +1853,11 @@ public class BrowserActivity extends Activity {
                 else if (a > 0) f.getText().delete(a - 1, a);
             }
             @Override public void enter() { f.onEditorAction(EditorInfo.IME_ACTION_GO); }
+            @Override public void caret(int dir) {
+                int a = Math.min(f.getSelectionStart(), f.getSelectionEnd()), b = Math.max(f.getSelectionStart(), f.getSelectionEnd());
+                if (a < 0) return;
+                f.setSelection(a != b ? (dir < 0 ? a : b) : Math.max(0, Math.min(f.length(), a + dir)));
+            }
             @Override public void closed() {
                 keyboard.setTag(null);
                 if (!f.hasFocus() || handingOver) return;
@@ -1928,6 +1944,7 @@ public class BrowserActivity extends Activity {
         @Override public void backspace() { tap(KeyEvent.KEYCODE_DEL); }
         @Override public void enter() { tap(KeyEvent.KEYCODE_ENTER); keyboard.close(); }
         @Override public void closed() { keyboard.setTag(null); }
+        @Override public void caret(int dir) { tap(dir < 0 ? KeyEvent.KEYCODE_DPAD_LEFT : KeyEvent.KEYCODE_DPAD_RIGHT); }
 
         private void tap(int code) {
             long now = SystemClock.uptimeMillis();
