@@ -638,6 +638,43 @@
     for (var i = 0; i < all.length; i++) if (all[i].tagName === 'VIDEO') return true;
     return false;
   };
+  // Some sites lay an empty, see-through sheet over a player's frame to catch the first tap, so
+  // neither the pointer nor OK reaches the player. A sheet: a plain box with nothing in it and
+  // nothing drawn, over nearly all of the frame.
+  var isSheet = function (el, frame) {
+    if (!el || el.tagName !== 'DIV' && el.tagName !== 'SPAN') return false;
+    if (el.childElementCount || (el.textContent || '').trim() || el.shadowRoot || el.matches(JUMP)) return false;
+    var r = el.getBoundingClientRect(), f = frame.getBoundingClientRect();
+    if (f.width < 200 || f.height < 120) return false;
+    var w = Math.min(r.right, f.right) - Math.max(r.left, f.left), h = Math.min(r.bottom, f.bottom) - Math.max(r.top, f.top);
+    if (w < f.width * 0.9 || h < f.height * 0.9) return false;
+    var c = getComputedStyle(el);
+    return c.backgroundImage === 'none' && /^(transparent|rgba\(.*, 0\))$/.test(c.backgroundColor);
+  };
+  // What's at a point, with any sheets over a frame there taken out of the way of clicks.
+  var sheeted = [];
+  var lift = function (x, y) {
+    var all = document.elementsFromPoint ? document.elementsFromPoint(x, y) : [];
+    var n = 0;
+    while (n < all.length && all[n].tagName !== 'IFRAME') n++;
+    if (!n || n === all.length) return all[0] || null;
+    for (var i = 0; i < n; i++) if (!isSheet(all[i], all[n])) return all[0];
+    for (var j = 0; j < n; j++) all[j].style.setProperty('pointer-events', 'none', 'important');
+    // The site puts its sheet back after a while, maybe with the pointer resting on Play: keep looking.
+    if (sheeted.indexOf(all[n]) < 0) {
+      if (!sheeted.length) var timer = setInterval(function () {
+        sheeted = sheeted.filter(function (f) { return f.isConnected; });
+        if (!sheeted.length) { clearInterval(timer); return; }
+        if (document.hidden) return;
+        sheeted.forEach(function (f) {
+          var r = f.getBoundingClientRect();
+          lift((r.left + r.right) / 2, (Math.max(0, r.top) + Math.min(window.innerHeight, r.bottom)) / 2);
+        });
+      }, 400);
+      sheeted.push(all[n]);
+    }
+    return all[n];
+  };
   // The best place to jump to in this frame, in its own coordinates; null for nothing that way.
   var search = function (px, py, dir) {
     var W = window.innerWidth, H = window.innerHeight;
@@ -660,7 +697,10 @@
       if (r.width * r.height > W * H * 0.5 && el.tagName !== 'VIDEO' && el.tagName !== 'IFRAME') continue;
       if (r.right < 0 || r.left > W || r.bottom < -reach || r.top > H + reach) continue;
       if (horiz && (r.bottom < 0 || r.top > H)) continue;
-      if (el === at || px >= r.left && px <= r.right && py >= r.top && py <= r.bottom) continue;
+      // Not what the pointer is on already; but a frame scrolled under a sticky header, with the
+      // pointer on a link in that header, is somewhere to go.
+      if (el === at || px >= r.left && px <= r.right && py >= r.top && py <= r.bottom
+          && !(at && el.tagName === 'IFRAME')) continue;
       var cx = (r.left + r.right) / 2, cy = (r.top + r.bottom) / 2;
       var along = horiz ? sign * (cx - px) : sign * (cy - py);
       var lo = horiz ? r.top : r.left, hi = horiz ? r.bottom : r.right;
@@ -669,7 +709,13 @@
       // Ahead of the pointer, and roughly in line with it rather than far off to the side: within
       // 45 degrees first, and only if there's nothing there, a wider angle.
       if (along < 8 || across > along * 3 + 24) continue;
-      found.push({ el: el, wide: across > along + 24, score: along + (across > 0 ? across * 2 + offLine : 0) });
+      // A player is as near as its edge: its middle is far off, and something small beside it would win.
+      var far = along;
+      if (el.tagName === 'IFRAME' || el.tagName === 'VIDEO') {
+        var edge = dir === 1 ? px - r.right : dir === 2 ? r.left - px : dir === 4 ? py - r.bottom : r.top - py;
+        if (edge > 0) far = edge;
+      }
+      found.push({ el: el, wide: across > along + 24, score: far + (across > 0 ? across * 2 + offLine : 0) });
     }
     found.sort(function (a, b) { return a.wide !== b.wide ? (a.wide ? 1 : -1) : a.score - b.score; });
     // A player hides its controls (faded out, or visibility: hidden) while the video plays and shows
@@ -701,7 +747,7 @@
       var x = (b.left + b.right) / 2, y = (Math.max(0, b.top) + Math.min(H, b.bottom)) / 2;
       // Something drawn over it (a cookie banner, say) is what a click would hit: skip it. A hidden
       // control can't be hit until it shows, so it isn't asked.
-      var top = shown ? document.elementFromPoint(x, y) : null;
+      var top = !shown ? null : e.tagName === 'IFRAME' ? lift(x, y) : document.elementFromPoint(x, y);
       if (top && top !== e && !e.contains(top) && !top.contains(e)) continue;
       return [x, y];
     }
@@ -712,7 +758,7 @@
   // Finds the next place in this frame or a frame inside it, and calls done([x, y] or null) within
   // budget milliseconds; a frame inside gets a little less, so each answer gets back in time.
   var jumpHere = function (px, py, dir, done, budget) {
-    var el = document.elementFromPoint(px, py);
+    var el = lift(px, py);
     if (el && el.tagName === 'IFRAME' && el.contentWindow && budget > 200) {
       var r = el.getBoundingClientRect(), id = ++askedSeq, settled = false;
       // The frame counts in its own pixels, which aren't this page's when the page is zoomed (the
